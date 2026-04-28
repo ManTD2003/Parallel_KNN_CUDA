@@ -1,0 +1,502 @@
+\documentclass[12pt,a4paper]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{indentfirst}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{float}
+\geometry{a4paper, left=2.5cm, right=2cm, top=2cm, bottom=2cm}
+
+\begin{document}
+
+% --- TRANG MỞ ĐẦU ---
+\begin{titlepage}
+\begin{center}
+
+{\textbf{\large ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\[0.2cm]
+{\textbf{ TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}}\\[2.4cm]
+
+{\textbf{\LARGE BÁO CÁO BÀI TẬP LỚN}}\\[0.8cm]
+
+{\textbf{\large
+Đề tài: Nghiên cứu và triển khai phương pháp tính toán song song thuật toán K-Nearest Neighbors bằng kiến trúc CUDA
+}}\\[1cm]
+
+{\textbf{\large Nhóm 8}}\\[0.6cm]
+
+\begin{tabular}{l l}
+Trần Duy Mẫn     & MSSV: 20252638M \\
+Phan Trọng Cường & MSSV: 20252639M \\
+\end{tabular}
+
+\vspace{1.4cm}
+
+\begin{tabular}{p{5cm}p{7.8cm}}
+\textbf{Giảng viên hướng dẫn:} & TS. Vũ Văn Thiệu \\ [0.4cm]
+\textbf{Môn học:} & Tính toán hiệu năng cao \\
+\end{tabular}
+
+\vfill
+{\textbf{HÀ NỘI, 2026}}
+
+\end{center}
+\end{titlepage}
+
+% --- MỤC LỤC ---
+\newpage
+\tableofcontents
+\newpage
+
+% --- DANH MỤC TỪ VIẾT TĂT ---
+\chapter*{THUẬT NGỮ VÀ TỪ VIẾT TẮT}
+\addcontentsline{toc}{chapter}{DANH MỤC THUẬT NGỮ VÀ TỪ VIẾT TẮT}
+\begin{table}[htbp]
+\centering
+\caption{Danh mục các từ viết tắt}
+\label{tab:danh-muc-viet-tat}
+\begin{tabularx}{\textwidth}{@{} l l X @{}}
+\toprule
+\textbf{Từ viết tắt} & \textbf{Thuật ngữ đầy đủ} & \textbf{Ý nghĩa} \\ \midrule
+CPU & Central Processing Unit & Bộ xử lý trung tâm \\
+CUDA & Compute Unified Device Architecture & Nền tảng tính toán song song và giao diện lập trình ứng dụng do NVIDIA phát triển \\
+GPU & Graphics Processing Unit & Bộ xử lý đồ họa \\
+KNN & K-Nearest Neighbors & Thuật toán phân loại dựa trên K láng giềng gần nhất \\ \bottomrule
+\end{tabularx}
+\end{table}
+\newpage
+
+
+% --- NỘI DUNG BÁO CÁO ---
+\chapter{GIỚI THIỆU}
+\label{chap:intro}
+
+\section{Bối cảnh nghiên cứu}
+Khai phá dữ liệu đóng vai trò cốt lõi trong việc trích xuất những tri thức giá trị từ các tập dữ liệu. Tuy nhiên, sự bùng nổ của dữ liệu lớn với đặc trưng về khối lượng khổng lồ và số lượng chiều đặc trưng lớn đã gây ra rất nhiều khó khăn cho các phương pháp phân tích truyền thống. Trong bối cảnh đó, các kỹ thuật học máy vươn lên mạnh mẽ, cung cấp những giải pháp thông minh để chuyển hóa dữ liệu thô thành những thông tin nhận thức hữu ích và đang ngày càng được ứng dụng rộng rãi.
+
+Phân loại là một nhánh bài toán nền tảng của học máy, nơi một mô hình được huấn luyện trên tập dữ liệu có nhãn nhằm dự đoán nhãn cho các đối tượng mới. Trong số các thuật toán phân loại, KNN nổi bật nhờ sự đơn giản nhưng hiệu quả, hoạt động định hướng dựa trên nguyên lý bầu chọn đa số từ tập hợp $K$ láng giềng gần nhất để quyết định nhãn cho một mẫu dữ liệu.
+
+Mặc dù KNN trực quan và mang lại kết quả tốt trong nhiều tình huống, thuật toán này lại bộc lộ điểm yếu chí mạng khi thao tác với lượng dữ liệu khổng lồ và đa đặc trưng. Nguyên nhân cốt lõi nằm ở chi phí tính toán cực kỳ tốn kém: để dự đoán một điểm dữ liệu, mô hình KNN không có cơ chế học trước mà buộc phải tính toán khoảng cách từ điểm đó đến toàn bộ các điểm trong tập huấn luyện. Khi thực thi tuần tự bằng phương pháp truyền thống trên CPU, quá trình duyệt và tính toán khoảng cách này mất rất nhiều thời gian và trở thành điểm nghẽn đặc biệt nghiêm trọng.
+
+Vì vậy, việc áp dụng phương pháp tính toán song song là yếu tố then chốt và thiết yếu nhất để giải quyết nhược điểm kể trên. Đây cũng chính là động lực và mục tiêu cốt lõi của đề tài. Cụ thể, dự án sẽ nghiên cứu và đề xuất các phương pháp triển khai tính toán song song thuật toán KNN dựa trên kiến trúc xử lý đa luồng GPU của nền tảng CUDA. Đề tài cũng tiến hành các phép đo thực nghiệm chi tiết nhằm đánh giá mức độ cải thiện hiệu năng, thể hiện qua tỷ lệ tăng tốc, đồng thời đối sánh tính hiệu quả giữa các hướng tiếp cận song song khác nhau so với phiên bản tuần tự mặc định.
+
+\section{Phạm vi nghiên cứu}
+Đề tài tập trung giải quyết bài toán phân loại thông qua thuật toán KNN, áp dụng cụ thể trên bộ dữ liệu đánh giá rủi ro tín dụng. Ngữ liệu thực nghiệm bao gồm tập huấn luyện với quy mô hơn 220.000 bản ghi và tập kiểm thử chứa hơn 50.000 bản ghi đa chiều. 
+
+Trong phạm vi bài toán này, mô hình KNN được sử dụng để phân loại một hồ sơ tín dụng mới thuộc tập kiểm thử dựa trên các đặc trưng số học sẵn có. Quá trình tính toán diễn ra bằng cách đo lường khoảng cách không gian từ điểm dữ liệu cần dự đoán đến tập hợp toàn bộ các điểm dữ liệu trong tập huấn luyện. Sau khi tìm ra được $K$ láng giềng gần nhất, thuật toán tiến hành rút trích nhãn của hồ sơ mới dựa trên nguyên lý bầu chọn đa số.
+
+Nghiên cứu không đi sâu vào các bước tiền xử lý dữ liệu hay mục tiêu tăng cường trực tiếp độ chính xác của mô hình. Thay vào đó, đề tài tập trung vào việc xử lý điểm nghẽn về hiệu suất: cài đặt, so sánh và đánh giá các cơ chế song song hóa luồng tính toán khoảng cách KNN trên kiến trúc bộ nhớ phân tán của GPU thông qua nền tảng CUDA, qua đó giảm thiểu tối đa thời gian dự đoán.
+
+\section{Cấu trúc của báo cáo}
+Nội dung của báo cáo được tổ chức thành các chương như sau:
+\begin{itemize}
+    \item \textbf{Chương 1 – Giới thiệu bài toán:} Trình bày tổng quan về bối cảnh, mục tiêu và phạm vi nghiên cứu của đề tài.
+    \item \textbf{Chương 2 – Cơ sở lý thuyết:} Trình bày những khái niệm nền tảng về thuật toán học máy KNN, thước đo khoảng cách Euclidean, cũng như các thành phần cốt lõi trong kiến trúc tính toán song song đa luồng và hệ thống phân cấp bộ nhớ của GPU trên nền tảng CUDA.
+    \item \textbf{Chương 3 – Phương pháp thực hiện:} Giới thiệu chi tiết thiết kế và cách thức cài đặt ba kịch bản mã nguồn khác nhau: phiên bản chạy tuần tự trên CPU và hai đề xuất song song hóa bằng GPU (phiên bản xử lý trực tiếp qua thanh ghi cục bộ và phiên bản lưu trữ khoảng cách thời gian thực với ma trận toàn cục).
+    \item \textbf{Chương 4 – Kết quả đánh giá:} Phân tích hiệu năng thông qua các số liệu đo kiểm thực nghiệm tự động hóa. Đánh giá dựa trên bài toán thay đổi vòng lặp tham số bao gồm quy mô dữ liệu và sự biến thiên của số lượng láng giềng cài đặt, qua đó đưa ra kết luận và minh chứng rõ ràng về mức độ tăng tốc của từng phương pháp.
+\end{itemize}
+
+
+\chapter{Cơ sở lý thuyết}
+
+\section{Cơ sở lý thuyết về thuật toán K-Nearest Neighbors}
+K-Nearest Neighbors (KNN) là một kỹ thuật học máy đơn giản và được sử dụng rộng rãi cho các bài toán phân loại và hồi quy. pháp học phi tham số và dựa trên thực thể. KNN còn được gọi là thuật toán học lười biếng vì nó không học ngay từ tập huấn luyện, thay vào đó nó lưu trữ toàn bộ tập dữ liệu và chỉ thực hiện các phép tính toán tại thời điểm phân loại.
+
+Cụ thể, thuật toán KNN hoạt động qua các bước sau:
+\begin{itemize}
+    \item \textbf{Bước 1: Chọn giá trị tối ưu của K}. $K$ là số lượng láng giềng gần nhất được xem xét để đưa ra dự đoán.
+    \item \textbf{Bước 2: Tính toán khoảng cách}. Khoảng cách được tính toán giữa các điểm dữ liệu trong tập dữ liệu và điểm mục tiêu. Để đo lường sự tương đồng này, khoảng cách Euclidean thường được sử dụng rộng rãi.
+    \item \textbf{Bước 3: Tìm láng giềng gần nhất}. $K$ điểm dữ liệu có khoảng cách nhỏ nhất tới điểm mục tiêu sẽ được coi là các láng giềng gần nhất.
+    \item \textbf{Bước 4: Bầu chọn cho phân loại hoặc lấy trung bình cho hồi quy}. Trong bài toán phân loại, thuật toán xem xét các danh mục mà láng giềng thuộc về và chọn ra danh mục xuất hiện nhiều nhất. Trong bài toán hồi quy, thay vì bầu chọn, thuật toán sẽ lấy giá trị trung bình của $K$ láng giềng đó để làm giá trị dự đoán cho điểm mới.
+\end{itemize}
+
+\section{Các hàm tính khoảng cách}
+Thuật toán K-Nearest Neighbors sử dụng các số đo khoảng cách để xác định các láng giềng gần nhất, phục vụ cho nhiệm vụ phân loại và hồi quy. Để xác định các láng giềng này, thuật toán sử dụng các hàm đo khoảng cách dưới đây:
+
+\subsection{Khoảng cách Euclidean}
+Khoảng cách Euclidean được định nghĩa là độ dài đường thẳng nối giữa hai điểm dữ liệu trong không gian đa chiều. Đây là phương pháp phổ biến nhất để đo lường sự tương đồng giữa mẫu dữ liệu mục tiêu và các mẫu trong tập huấn luyện.
+
+Công thức toán học:
+\begin{equation}
+d(x, y) = \sqrt{\sum_{i=1}^{n} (x_i - y_i)^2}
+\end{equation}
+
+Trong đó:
+\begin{itemize}
+    \item $d(x, y)$: Khoảng cách Euclidean giữa hai thực thể dữ liệu $x$ và $y$.
+    \item $n$: Số lượng chiều đặc trưng của mẫu dữ liệu.
+    \item $x_i, y_i$: Giá trị tọa độ tại chiều thứ $i$ của hai điểm dữ liệu tương ứng.
+\end{itemize}
+
+\subsection{Khoảng cách Manhattan}
+Khoảng cách Manhattan được xác định bằng tổng độ lệch tuyệt đối giữa các tọa độ tương ứng của hai điểm dữ liệu. Độ đo này phản ánh tổng quãng đường di chuyển giữa hai điểm khi các chuyển động chỉ được thực hiện theo phương ngang hoặc phương dọc trên một hệ lưới.
+
+Công thức toán học:
+\begin{equation}
+d(x, y) = \sum_{i=1}^{n} |x_i - y_i|
+\end{equation}
+
+Trong đó:
+\begin{itemize}
+    \item $d(x, y)$: Khoảng cách Manhattan giữa hai thực thể dữ liệu $x$ và $y$.
+    \item $n$: Số lượng chiều đặc trưng của mẫu dữ liệu.
+    \item $x_i, y_i$: Giá trị tọa độ tại chiều thứ $i$ của hai điểm dữ liệu tương ứng.
+\end{itemize}
+
+\subsection{Khoảng cách Minkowski}
+Khoảng cách Minkowski là một dạng hàm khoảng cách tổng quát hóa, bao quát cả hai độ đo Euclidean và Manhattan. Thông qua tham số bậc $p$, công thức này cho phép điều chỉnh linh hoạt phương thức đo lường sự tương đồng tùy thuộc vào đặc thù của dữ liệu thực nghiệm.
+
+Công thức toán học:
+\begin{equation}
+d(x, y) = \left( \sum_{i=1}^{n} |x_i - y_i|^p \right)^{\frac{1}{p}}
+\end{equation}
+
+Trong đó:
+\begin{itemize}
+    \item $d(x, y)$: Khoảng cách Minkowski giữa hai thực thể dữ liệu $x$ và $y$.
+    \item $n$: Số lượng chiều đặc trưng của mẫu dữ liệu.
+    \item $x_i, y_i$: Giá trị tọa độ tại chiều thứ $i$ của hai điểm dữ liệu tương ứng.
+    \item $p$: Tham số bậc của phương trình. Khi $p=1$, công thức tương đương với khoảng cách Manhattan; khi $p=2$, công thức tương đương với khoảng cách Euclidean.
+\end{itemize}
+
+\section{Kiến trúc tính toán song song CUDA}
+
+\subsection{Mô hình phân cấp luồng}
+Nền tảng CUDA quản lý các tác vụ song song thông qua một hệ thống phân cấp logic bao gồm luồng, khối và lưới. Một luồng là đơn vị thực thi cơ bản nhất, được gán nhiệm vụ xử lý một phần tính toán nhỏ và độc lập. Các luồng được nhóm lại với nhau tạo thành các khối, và tập hợp toàn bộ các khối tạo nên một lưới bao trùm không gian của bài toán. 
+
+Tùy thuộc vào bản chất hình học của cấu trúc dữ liệu, người lập trình có thể định hình khối và lưới theo nhiều chiều không gian. Chẳng hạn, lưới một chiều thường được ứng dụng để phân rã các danh sách dữ liệu tuyến tính, trong đó mỗi luồng đảm nhiệm một phần tử riêng biệt. Đối với các bài toán yêu cầu thao tác trên không gian hai chiều như ma trận, hệ thống có thể khởi tạo các lưới và khối hai chiều để ánh xạ trực tiếp tọa độ hàng và cột cho từng luồng, giúp quá trình phân chia công việc trở nên trực quan và chính xác hơn.
+
+\subsection{Hệ thống phân cấp bộ nhớ}
+Hiệu năng của các thuật toán trên GPU phụ thuộc rất lớn vào chiến lược tổ chức và khai thác các tầng bộ nhớ. Cấu trúc bộ nhớ của CUDA được thiết kế theo hệ thống phân cấp với các đặc tính riêng biệt:
+
+\begin{itemize}
+    \item \textbf{Bộ nhớ toàn cục}: Đây là vùng nhớ có sức chứa lớn nhất trên thiết bị, đóng vai trò làm không gian lưu trữ chính để chứa các tập dữ liệu huấn luyện, tập kiểm thử và ma trận kết quả. Toàn bộ các luồng trong hệ thống đều có quyền đọc và ghi vào vùng nhớ này. Tuy nhiên, bộ nhớ toàn cục có độ trễ truy xuất rất cao. Khi cấu trúc thuật toán yêu cầu GPU thực hiện hàng tỷ thao tác ghi kết quả liên tục lên bộ nhớ toàn cục, hệ thống sẽ gặp phải hiện tượng điểm nghẽn do chạm đến giới hạn của băng thông bộ nhớ, làm suy giảm nghiêm trọng tốc độ tổng thể.
+    
+    \item \textbf{Thanh ghi}: Là vùng nhớ tĩnh được tích hợp sâu ngay bên trong các vi xử lý mảng, mang lại tốc độ đọc và ghi nhanh nhất trong toàn bộ hệ thống. Không gian của thanh ghi mang tính cục bộ, nghĩa là dữ liệu của luồng nào sẽ được bảo mật và sử dụng riêng cho luồng đó. Do dung lượng của thanh ghi rất nhỏ, nó thường được trình biên dịch ưu tiên cấp phát cho các biến tạm thời hoặc các mảng dữ liệu cấu trúc nhỏ. Việc điều hướng thuật toán để thao tác liên tục trên thanh ghi thay vì bộ nhớ toàn cục là một trong những phương pháp tối ưu hóa hiệu năng cốt lõi.
+\end{itemize}
+
+\subsection{Quản lý vùng nhớ và kỹ thuật chia lô dữ liệu}
+Trong các mô hình máy học vận hành trên quy mô dữ liệu khổng lồ, việc tạo ra các ma trận trung gian có thể đòi hỏi dung lượng phân bổ vượt quá giới hạn vật lý của bộ nhớ GPU. Để duy trì tính toàn vẹn của chương trình và tránh lỗi tràn bộ nhớ, hệ thống cần áp dụng kỹ thuật chia lô dữ liệu. 
+
+Nguyên lý của kỹ thuật này là tự động đánh giá giới hạn bộ nhớ khả dụng, sau đó phân mảnh tập dữ liệu đầu vào thành các lô nhỏ hơn. Hệ thống sẽ lần lượt vận chuyển từng lô dữ liệu từ máy chủ lên thiết bị để xử lý. Sau khi hoàn tất một chu kỳ, kết quả của lô đó được giải phóng và sao chép ngược trở lại máy chủ, tạo khoảng trống bộ nhớ để tiếp tục tiếp nhận lô dữ liệu tiếp theo cho đến khi hoàn thành toàn bộ tác vụ.
+
+
+\chapter{Phương pháp thực hiện}
+
+Trong dự án này, thuật toán KNN được triển khai qua ba phương thức khác nhau để đánh giá sự thay đổi về hiệu suất và khả năng tối ưu hóa tài nguyên phần cứng.
+\section{Phương pháp KNN tuần tự}
+
+Trong thí nghiệm này, thuật toán KNN được cài đặt theo hướng tuần tự trên thiết bị CPU. Với mỗi mẫu trong tập kiểm thử, thuật toán lần lượt tính khoảng cách từ mẫu đó đến toàn bộ các mẫu trong tập huấn luyện, sau đó chọn ra $K$ mẫu có khoảng cách nhỏ nhất để dự đoán nhãn đầu ra.
+
+\subsection{Biểu diễn dữ liệu}
+
+Tập huấn luyện gồm $N$ mẫu:
+$$ X_{\text{train}} = \{(x_1, y_1), (x_2, y_2), \dots, (x_N, y_N)\} $$
+trong đó $x_i \in \mathbb{R}^d$ là vector đặc trưng của mẫu thứ $i$, $y_i$ là nhãn tương ứng, và $d$ là số chiều đặc trưng.
+
+\subsection{Tính khoảng cách Euclidean}
+
+Với một mẫu kiểm thử $x_t$, thuật toán tính khoảng cách Euclidean từ $x_t$ đến từng mẫu huấn luyện $x_j$ theo công thức:
+$$ dist(x_t, x_j) = \sqrt{ \sum_{f=1}^{d} (x_{t,f} - x_{j,f})^2 } $$
+
+Trong đó:
+\begin{itemize}
+    \item $x_t$: Mẫu đang cần dự đoán.
+    \item $x_j$: Mẫu thứ $j$ trong tập huấn luyện.
+    \item $d$: Số lượng đặc trưng.
+    \item $dist(x_t, x_j)$: Khoảng cách giữa hai mẫu.
+\end{itemize}
+
+Sau khi tính toán, toàn bộ khoảng cách được lưu vào một mảng lưu trữ, đồng thời chỉ số gốc của mẫu huấn luyện được ghi nhận lại vào một mảng định danh tương ứng.
+
+\subsection{Tìm láng giềng gần nhất bằng sắp xếp chọn từng phần}
+
+Để trích xuất $K$ láng giềng gần nhất từ mảng khoảng cách, thay vì áp dụng các thuật toán sắp xếp toàn cục tốn kém chi phí, hệ thống sử dụng chiến lược sắp xếp chọn từng phần. Cơ chế này hoạt động dựa trên nguyên lý tìm kiếm và hoán vị cục bộ. 
+
+Cụ thể, thuật toán tiến hành duyệt mảng $K$ lần. Ở mỗi vòng lặp, hệ thống rà soát phần chưa được sắp xếp của mảng để tìm ra phần tử có giá trị khoảng cách nhỏ nhất hiện tại, sau đó thực hiện thao tác hoán vị để đưa phần tử này lên các vị trí đầu tiên. Nhờ vậy, sau đúng $K$ bước lặp, mảng sẽ tích lũy đủ $K$ láng giềng có khoảng cách ngắn nhất nằm trọn vẹn ở nhóm đầu danh sách. 
+
+Chiến lược này mang lại hiệu suất vượt trội trong bài toán KNN. Khi giá trị cấu hình tham số $K$ thường rất nhỏ so với tổng số lượng mẫu huấn luyện $N$, phương pháp này giúp giảm thiểu độ phức tạp tính toán từ $O(N \log N)$ của việc sắp xếp toàn bộ dữ liệu xuống chỉ còn ngưỡng tuyến tính $O(N \times K)$, bỏ qua những phần tử nằm ngoài vùng quan tâm.
+
+\subsection{Dự đoán nhãn dựa trên nguyên lý bầu chọn đa số}
+
+Khi đã xác định được tập hợp $K$ láng giềng gần nhất, thuật toán bước vào giai đoạn nội suy nhãn cho mẫu kiểm thử thông qua chiến lược bầu chọn đa số. Đây là một cơ chế ra quyết định dựa trên sự đồng thuận, trong đó mỗi láng giềng đóng góp một phiếu bầu bình đẳng mang giá trị nhãn gốc của nó. Nhãn của mẫu kiểm thử được định đoạt bằng nhãn lớp nhận được tổng số phiếu bầu cao nhất. 
+
+Biểu thức toán học tổng quát:
+$$ \hat{y}_t = \arg\max_{c} \sum_{i=1}^{K} \mathbb{I}(y_i = c) $$
+trong đó $c$ đại diện cho một nhãn lớp bất kỳ và $\mathbb{I}$ là hàm chỉ thị, trả về 1 nếu biểu thức đúng và trả về 0 nếu biểu thức sai.
+
+\subsection{Quy trình thuật toán}
+
+Toàn bộ quy trình xử lý được hệ thống hóa qua các bước sau:
+
+\begin{enumerate}
+    \item Đọc dữ liệu huấn luyện và kiểm thử từ các tệp lưu trữ.
+    \item Khởi tạo vòng lặp cho mỗi mẫu trong tập kiểm thử:
+    \begin{enumerate}
+        \item Tính khoảng cách Euclidean từ mẫu kiểm thử đến toàn bộ các mẫu huấn luyện.
+        \item Lưu trữ các giá trị khoảng cách và chỉ số mẫu vào mảng bộ nhớ.
+        \item Thực thi chiến lược sắp xếp chọn từng phần để lấy ra $K$ mẫu có khoảng cách bé nhất.
+        \item Đếm số lượng nhãn của tập hợp $K$ láng giềng này.
+        \item Gán nhãn dự đoán chung cuộc dựa trên chiến lược bầu chọn đa số.
+    \end{enumerate}
+    \item Đối chiếu nhãn dự đoán với nhãn thực tế để đánh giá độ chính xác của hệ thống.
+    \item Ghi nhận tổng thời gian thực thi nhằm phục vụ cho các phép đo lường hiệu năng.
+\end{enumerate}
+
+
+\subsection{Nhận xét}
+
+Phương pháp KNN tuần tự có ưu điểm là đơn giản, dễ cài đặt và không yêu cầu quá trình huấn luyện mô hình phức tạp. Tuy nhiên, nhược điểm lớn của phương pháp này là chi phí tính toán rất cao khi số lượng mẫu huấn luyện và mẫu kiểm tra lớn. Với mỗi mẫu kiểm tra, thuật toán phải duyệt qua toàn bộ tập huấn luyện để tính khoảng cách, dẫn đến thời gian chạy tăng tuyến tính theo cả số mẫu huấn luyện và số mẫu kiểm tra.
+
+Ngoài ra, chương trình hiện tại chạy hoàn toàn tuần tự trên CPU, chưa tận dụng khả năng song song của GPU. Do đó, phiên bản này phù hợp để làm baseline, tức là mốc so sánh ban đầu, trước khi triển khai các phiên bản tối ưu hơn như KNN song song bằng CUDA.
+
+% \subsection{Luồng hoạt động}
+% Thuật toán bắt đầu bằng việc duyệt tuần tự qua từng điểm dữ liệu trong tập kiểm thử. Đối với mỗi điểm kiểm thử, hệ thống thực hiện một vòng lặp phụ chạy qua toàn bộ các mẫu trong tập huấn luyện để tính toán khoảng cách Euclidean. Để tối ưu hóa thời gian so với việc sắp xếp toàn bộ danh sách, chương trình sử dụng thuật toán sắp xếp chọn từng phần để trích xuất chính xác $K$ láng giềng gần nhất có khoảng cách nhỏ nhất. Cuối cùng, nhãn của điểm kiểm thử được xác định thông qua nguyên lý bầu chọn đa số từ danh sách láng giềng này.
+
+% \subsection{Tương tác bộ nhớ}
+% Toàn bộ dữ liệu huấn luyện và kiểm thử được lưu trữ trên bộ nhớ chính của máy tính. Tại mỗi bước dự đoán, hệ thống cần cấp phát thêm hai mảng động để lưu trữ khoảng cách và chỉ số gốc của toàn bộ tập huấn luyện. Việc truy xuất dữ liệu diễn ra liên tục trên RAM, dẫn đến độ trễ lớn khi quy mô tập huấn luyện mở rộng, do CPU phải xử lý tuần tự hàng tỷ phép tính số học mà không có cơ chế song song hóa luồng dữ liệu.
+
+
+\section{Phương pháp KNN song song tối ưu hóa bằng thanh ghi}
+
+Nhằm khắc phục điểm nghẽn về thời gian xử lý tuần tự trên CPU, phương pháp này đề xuất chuyển đổi không gian tính toán sang nền tảng CUDA. Trọng tâm của phiên bản này là khai thác tối đa sự độc lập giữa các mẫu kiểm thử để ánh xạ chúng trực tiếp lên hệ thống luồng phần cứng của GPU, đồng thời tận dụng bộ nhớ thanh ghi nội bộ để đẩy nhanh tốc độ tìm kiếm láng giềng.
+
+\subsection{Chiến lược phân chia luồng xử lý}
+
+Bài toán phân loại KNN có đặc thù là kết quả dự đoán của một mẫu kiểm thử hoàn toàn không phụ thuộc vào kết quả của các mẫu kiểm thử khác. Dựa trên đặc tính này, thuật toán thiết lập một lưới luồng một chiều. Quá trình phân chia được thực hiện theo tỷ lệ 1-1: mỗi mẫu dữ liệu trong tập kiểm thử sẽ được cấp phát và xử lý bởi một luồng GPU duy nhất. 
+
+Ví dụ, nếu tập kiểm thử chứa 50.000 điểm dữ liệu, hệ thống sẽ khởi tạo tương ứng 50.000 luồng. Mỗi luồng này sẽ hoạt động hoàn toàn độc lập, tự động đọc dữ liệu mẫu của mình, quét qua toàn bộ tập huấn luyện để tính toán khoảng cách Euclidean và tự thực hiện cơ chế bầu chọn đa số. Nhờ thiết kế không chia sẻ trạng thái, các luồng không cần bất kỳ thao tác đồng bộ hóa nào, loại bỏ được thời gian chờ đợi lẫn nhau và tối đa hóa năng lực xử lý song song của toàn hệ thống.
+
+\subsection{Cơ chế quản lý bộ nhớ cục bộ}
+
+Việc ánh xạ luồng song song tuy giải quyết được số lượng phép tính, nhưng lại đặt ra thách thức về băng thông bộ nhớ. Nếu hàng chục nghìn luồng cùng lúc liên tục ghi các kết quả tính toán khoảng cách tạm thời ra bộ nhớ toàn cục, hệ thống sẽ bị thắt cổ chai vật lý. Để giải quyết vấn đề này, thuật toán áp dụng chiến lược phân cấp bộ nhớ chuyên biệt:
+
+\begin{itemize}
+    \item \textbf{Bộ nhớ toàn cục}: Tập dữ liệu huấn luyện và tập dữ liệu kiểm thử được nạp từ đầu vào bộ nhớ toàn cục của thiết bị với trạng thái chỉ đọc. Thiết lập này giúp tối ưu hóa bộ nhớ đệm ẩn của GPU, cho phép các luồng truy xuất dữ liệu đào tạo một cách mượt mà mà không lo xung đột ghi.
+    \item \textbf{Thanh ghi}: Thay vì ghi khoảng cách ra bộ nhớ ngoài, mỗi luồng sẽ khởi tạo hai mảng tĩnh nhỏ (lưu trữ khoảng cách và chỉ số) với sức chứa tối đa bằng tham số $K$. Do giá trị $K$ thường được cấu hình với giá trị nhỏ, trình biên dịch sẽ tự động cấp phát các mảng này trực tiếp lên không gian thanh ghi của vi xử lý. Mọi thao tác tính toán, so sánh, chèn và loại bỏ các láng giềng trong quá trình duyệt tập huấn luyện đều diễn ra trên thanh ghi với tốc độ truy xuất cao.
+\end{itemize}
+
+\subsection{Quy trình thuật toán}
+
+Hoạt động cụ thể bên trong mỗi luồng xử lý của GPU được mô tả qua mã giả dưới đây:
+
+\begin{algorithm}[H]
+\caption{Luồng xử lý độc lập của Kernel KNN bằng thanh ghi}
+\begin{algorithmic}[1]
+\Require 
+    \Statex Tập huấn luyện $X_{\text{train}}$ kích thước $N$, nhãn $Y_{\text{train}}$
+    \Statex Mẫu kiểm thử $x_t$ (được hệ thống cấp phát riêng dựa trên ID của luồng)
+    \Statex Số lượng láng giềng $K$
+\Ensure Ghi nhãn dự đoán chung cuộc $\hat{y}_t$ ra bộ nhớ toàn cục
+
+\Statex
+\Statex \textit{// Bước 1: Khởi tạo vùng nhớ}
+\State Khởi tạo mảng khoảng cách $kd$ và mảng chỉ số $ki$ với kích thước $K$ trực tiếp trên thanh ghi.
+
+\Statex
+\Statex \textit{// Bước 2: Nạp giá trị cho $K$ láng giềng đầu tiên}
+\For{$i \gets 0$ \textbf{to} $K-1$}
+    \State $kd[i] \gets \text{Euclidean}(x_t, X_{\text{train}}[i])$
+    \State $ki[i] \gets i$
+\EndFor
+
+\State Tìm $max\_d$ (khoảng cách lớn nhất hiện tại) và vị trí $max\_pos$ trong mảng $kd$.
+
+\Statex
+\Statex \textit{// Bước 3: Duyệt tuần tự các điểm huấn luyện còn lại}
+\For{$j \gets K$ \textbf{to} $N-1$}
+    \State $dist \gets \text{Euclidean}(x_t, X_{\text{train}}[j])$
+    
+    \If{$dist < max\_d$}
+        \State $kd[max\_pos] \gets dist$
+        \State $ki[max\_pos] \gets j$
+        \State Cập nhật lại $max\_d$ và $max\_pos$ mới từ mảng $kd$
+    \EndIf
+\EndFor
+
+\Statex
+\Statex \textit{// Bước 4: Bầu chọn đa số để dự đoán nhãn}
+\State Khởi tạo mảng đếm $cnt \gets \{0, 0\}$
+\For{$i \gets 0$ \textbf{to} $K-1$}
+    \State $lbl \gets Y_{\text{train}}[ki[i]]$
+    \State $cnt[lbl] \gets cnt[lbl] + 1$
+\EndFor
+
+\If{$cnt[1] > cnt[0]$}
+    \State Lệnh cho luồng ghi giá trị dự đoán $1$ vào vị trí tương ứng trên bộ nhớ toàn cục.
+\Else
+    \State Lệnh cho luồng ghi giá trị dự đoán $0$ vào vị trí tương ứng trên bộ nhớ toàn cục.
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{image/cudav1.png}
+    \caption{Luồng xử lý song song tối ưu hóa bằng thanh ghi}
+    \label{fig:ten-nhan-dien-anh}
+\end{figure}
+
+
+\section{Phương pháp KNN song song dựa trên ma trận khoảng cách}
+Khác biệt với kỹ thuật sử dụng thanh ghi vốn tích hợp toàn bộ chu trình vào một luồng xử lý duy nhất, phương pháp sử dụng ma trận khoảng cách vận hành theo mô hình gồm hai giai đoạn thực thi nối tiếp. Hướng đi này giúp tách biệt hoàn toàn khâu tính toán khoảng cách khỏi khâu sắp xếp và dự đoán, từ đó giao phó chúng cho hai khối xử lý hoạt động hoàn toàn độc lập trên thiết bị.
+
+\subsection{Chiến lược phân tách quy trình tính toán}
+
+Quy trình thực thi trên GPU được thiết kế thành một dây chuyền gồm hai giai đoạn chuyên biệt:
+\begin{itemize}
+    \item \textbf{Khối tính toán khoảng cách (Lưới luồng hai chiều):} Hệ thống khởi tạo một lưới luồng hai chiều, trong đó mỗi luồng đảm nhận một phép tính duy nhất là đo lường khoảng cách Euclidean giữa một mẫu kiểm thử và một mẫu huấn luyện. Kết quả tính toán ngay lập tức được ánh xạ và lưu trữ vào các tọa độ tương ứng trên một ma trận khoảng cách tổng thể.
+    \item \textbf{Khối trích xuất và dự đoán (Lưới luồng một chiều):} Ngay khi ma trận khoảng cách được điền đầy, khối xử lý thứ hai mang cấu trúc lưới luồng một chiều sẽ tiếp quản tiến trình. Mỗi luồng ở giai đoạn này đại diện cho một mẫu kiểm thử độc lập. Luồng tiến hành quét dọc theo hàng dữ liệu chứa các khoảng cách tương ứng trên ma trận, chắt lọc ra $K$ láng giềng gần nhất và áp dụng nguyên lý bầu chọn đa số để xuất ra nhãn dự đoán chung cuộc.
+\end{itemize}
+
+\subsection{Cơ chế chia lô dữ liệu để quản lý bộ nhớ}
+
+Việc duy trì một ma trận khoảng cách hoàn chỉnh cho toàn bộ tập dữ liệu đòi hỏi dung lượng lưu trữ khổng lồ (ví dụ: 50.000 điểm kiểm thử và 220.000 điểm huấn luyện có thể tiêu tốn hàng chục gigabyte), vượt xa giới hạn vật lý của bộ nhớ thiết bị. Để giải quyết rào cản này, hệ thống áp dụng kỹ thuật chia lô dữ liệu.
+
+Cụ thể, trước khi kích hoạt tính toán, chương trình thiết lập một ngân sách định mức bộ nhớ. Hệ thống sẽ tự động tính toán dung lượng cần thiết cho mỗi điểm kiểm thử, từ đó suy ra giới hạn số lượng mẫu kiểm thử tối đa có thể tiếp nhận trong một chu kỳ. Tập kiểm thử gốc sau đó được phân mảnh thành nhiều lô dữ liệu nhỏ. Quá trình xử lý sẽ lần lượt luân chuyển từng lô lên thiết bị, hoàn tất toàn bộ chu trình, thu thập kết quả và ngay lập tức giải phóng không gian ma trận để nhường chỗ cho lô dữ liệu kế tiếp.
+
+\subsection{Quy trình thuật toán}
+
+Sự phối hợp điều phối dữ liệu trên bộ xử lý trung tâm (CPU) và tính toán song song trên thiết bị đồ họa (GPU) được tiến hành qua các bước sau:
+
+\begin{enumerate}
+    \item \textbf{Tính toán quy mô lô dữ liệu:} Dựa trên ngân sách bộ nhớ được cấp phép, CPU tính toán sức chứa tối đa của ma trận khoảng cách và xác định số lượng mẫu kiểm thử cho từng lô dữ liệu nhằm tránh lỗi tràn bộ nhớ.
+    
+    \item \textbf{Truyền tải dữ liệu nền:} Toàn bộ tập dữ liệu huấn luyện và tập nhãn tương ứng được cấp phát vùng nhớ và sao chép từ bộ nhớ chính lên bộ nhớ toàn cục của GPU. Thao tác này chỉ cần thực hiện một lần duy nhất.
+    
+    \item \textbf{Xử lý tuần tự từng lô kiểm thử:} Vòng lặp chính được kích hoạt, duyệt qua từng khối dữ liệu đã được phân lô. Với mỗi lô, quy trình thực hiện các công đoạn:
+    \begin{enumerate}
+        \item Sao chép dữ liệu đặc trưng của lô kiểm thử hiện tại lên bộ nhớ GPU.
+        \item Kích hoạt khối tính toán khoảng cách. Hàng chục ngàn luồng đồng loạt tính toán và đổ dữ liệu lấp đầy ma trận khoảng cách trên bộ nhớ toàn cục.
+        \item Chờ khối tính toán hoàn tất, hệ thống kích hoạt khối trích xuất và dự đoán. Các luồng dọc theo ma trận sẽ đối chiếu khoảng cách, lọc láng giềng và thực thi bầu chọn đa số để đưa ra nhãn dự đoán.
+        \item CPU tiến hành sao chép mảng kết quả dự đoán của lô hiện tại từ GPU trả về bộ nhớ chính.
+    \end{enumerate}
+    
+    \item \textbf{Tổng hợp kết quả:} Quá trình lặp kết thúc khi toàn bộ các lô của tập kiểm thử đều được xử lý. Hệ thống thực hiện giải phóng các vùng nhớ đã cấp phát trên thiết bị đồ họa và thu về mảng dự đoán hoàn chỉnh cho toàn bộ bài toán.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{image/cudav2.png}
+    \caption{Luồng xử lý song song tối ưu hóa dựa trên ma trận khoảng cách}
+    \label{fig:ten-nhan-dien-anh}
+\end{figure}
+
+
+\chapter{Đánh giá và Kết quả}
+
+\section{Giới thiệu về bộ dữ liệu}
+Trong phạm vi đồ án/báo cáo này, bộ dữ liệu được sử dụng để kiểm thử và đánh giá hiệu năng của các thuật toán K-Nearest Neighbors là bộ dữ liệu tín dụng (\textit{Credit Dataset}). Bộ dữ liệu này có đặc thù dữ liệu đa chiều, mỗi bản ghi bao gồm tổng cộng 30 thuộc tính, trong đó có 29 chiều đặc trưng và 1 chiều nhãn chỉ định phân loại.
+
+Bộ dữ liệu được chia làm hai phần chính nhằm tái tạo kịch bản thực tế của bài toán tìm kiếm truy vấn nhiều chiều:
+\begin{itemize}
+    \item \textbf{Tập huấn luyện (Train set):} Chứa trong file \texttt{data/credit\_train.csv}, đóng vai trò là cơ sở dữ liệu mẫu. Tập dữ liệu này chứa lượng bản ghi khổng lồ (lên tới \textbf{220.000} mẫu) kết hợp với 29 chiều đặc trưng, tạo ra một không gian vector lớn để kiểm tra khắt khe cả về tốc độ xử lý lẫn khả năng quản lý bộ nhớ của các thuật toán.
+    \item \textbf{Tập kiểm thử (Test set):} Chứa trong file \texttt{data/credit\_test.csv}, bao gồm các điểm dữ liệu cần tìm láng giềng gần nhất. Tập này được tinh chỉnh số lượng truy vấn theo các kịch bản thực tiễn khác nhau (như $n\_test = 5000$ và $n\_test = 50000$ điểm) nhằm bao quát các bài toán từ nhỏ đến lớn.
+\end{itemize}
+
+\section{Kết quả chạy và đánh giá hiệu năng}
+Quá trình đánh giá được thực hiện thông qua việc đo đạc thời gian thực thi (tính bằng giây) giữa 3 phiên bản lập trình khác nhau: 
+\begin{enumerate}
+    \item \textbf{CPU Sequential:} Xử lý tuần tự trên CPU.
+    \item \textbf{CUDA v1:} Xử lý song song bằng GPU tập trung vào tối ưu hóa tốc độ chạy.
+    \item \textbf{CUDA v2:} Xử lý song song bằng GPU tối ưu hóa quản lý bộ nhớ chung.
+\end{enumerate}
+
+\subsection{Độ trễ theo quy mô tập dữ liệu}
+Trong kịch bản đánh giá khả năng mở rộng (Scalability), số lượng láng giềng được cố định là $k=5$ và tập kiểm thử gồm $n\_test=50000$ điểm. Số lượng bản ghi trong tập mẫu ($n\_train$) được tăng dần liên tục lên mức tối đa để theo dõi hiệu năng.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{image/stat1_scalability_chart.png} 
+    \caption{Độ trễ theo quy mô tập dữ liệu ($n\_test=50000, k=5$)}
+    \label{fig:scalability}
+\end{figure}
+
+\textbf{Nhận xét:} 
+Biểu đồ Hình \ref{fig:scalability} cho thấy rõ giới hạn của lập trình tuần tự. Thời gian thực thi của \textit{CPU Sequential} tăng dần đều một cách tuyến tính đựa trên kích thước dữ liệu và chạm mốc cực kỳ cao (hơn 200 giây) khi dữ liệu huấn luyện mở rộng vào khoảng 220.000 bản ghi. 
+Ngược lại, các thuật toán tăng tốc bằng GPU (\textit{CUDA v1} và \textit{CUDA v2}) cho thấy khả năng mở rộng hoàn hảo với đồ thị gần như trải ngang sát trục hoành (0 giây). Điều này chứng minh tiềm năng tính toán vô cùng mạnh mẽ cho các tập dữ liệu Big Data.
+
+\begin{table}[H]
+    \centering
+    \caption{Kết quả thực thi theo quy mô tập dữ liệu ($n\_test=50000, k=5$)}
+    \label{tab:scalability_data}
+    \vspace{0.2cm}
+    \resizebox{0.9\textwidth}{!}{%
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|c|c|c|c|c|}
+        \hline
+        \textbf{Kích thước tập mẫu} & \textbf{CPU Sequential (s)} & \textbf{CUDA v1 (s)} & \textbf{CUDA v2 (s)} & \textbf{Tăng tốc (CPU/v1)} & \textbf{Tăng tốc (CPU/v2)} \\ \hline
+        1000 & 0.5666 & 0.0017 & 0.0016 & 333x & 354x \\ \hline
+        2000 & 1.0963 & 0.0035 & 0.0032 & 313x & 343x \\ \hline
+        3000 & 1.7607 & 0.0052 & 0.0050 & 339x & 352x \\ \hline
+        4000 & 2.2662 & 0.0070 & 0.0064 & 324x & 354x \\ \hline
+        5000 & 2.9258 & 0.0087 & 0.0083 & 336x & 353x \\ \hline
+        6000 & 3.5156 & 0.0105 & 0.0099 & 335x & 355x \\ \hline
+        7000 & 4.1305 & 0.0122 & 0.0115 & 339x & 359x \\ \hline
+        8000 & 4.9257 & 0.0140 & 0.0133 & 352x & 370x \\ \hline
+        9000 & 5.4595 & 0.0157 & 0.0149 & 348x & 366x \\ \hline
+        10000 & 6.1934 & 0.0174 & 0.0165 & 356x & 375x \\ \hline
+        20000 & 11.2294 & 0.0349 & 0.0331 & 322x & 339x \\ \hline
+        30000 & 16.5496 & 0.0523 & 0.0495 & 316x & 334x \\ \hline
+        40000 & 21.7494 & 0.0697 & 0.0661 & 312x & 329x \\ \hline
+        50000 & 27.1808 & 0.0871 & 0.0825 & 312x & 329x \\ \hline
+        60000 & 32.7066 & 0.1044 & 0.0969 & 313x & 338x \\ \hline
+        70000 & 38.1220 & 0.1210 & 0.1129 & 315x & 338x \\ \hline
+        80000 & 43.9722 & 0.1386 & 0.1291 & 317x & 341x \\ \hline
+        90000 & 49.3422 & 0.1565 & 0.1523 & 315x & 324x \\ \hline
+        100000 & 56.3861 & 0.1740 & 0.1654 & 324x & 341x \\ \hline
+        150000 & 103.5777 & 0.2610 & 0.2430 & 397x & 426x \\ \hline
+        200000 & 176.6124 & 0.3444 & 0.3321 & 513x & 532x \\ \hline
+        227844 & 223.1631 & 0.3896 & 0.3803 & 573x & 587x \\ \hline
+    \end{tabular}%
+    }
+\end{table}
+\subsection{Độ trễ dựa theo giá trị K}
+Tiếp theo, việc đánh giá tác động của tham số $k$ (từ 1 đến 25) được thực hiện với tập dữ liệu đạt đỉnh ($n\_train=220000$). Chúng ta sẽ đo lường ở hai quy mô tập kiểm thử khác nhau: $50.000$ và $5.000$ dữ liệu test.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\textwidth]{image/stat2_kvalue_chart.png}
+    \caption{Độ trễ dựa theo giá trị $K$}
+    \label{fig:kvalue_50000}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Kết quả thực thi dựa trên giá trị của $K$ ($n\_train=220000$, $n\_test=50000$)}
+    \label{tab:kvalue_data}
+    \vspace{0.2cm}
+    \resizebox{0.9\textwidth}{!}{%
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|c|c|c|c|c|}
+        \hline
+        \textbf{Số lượng láng giềng (K)} & \textbf{CPU Sequential (s)} & \textbf{CUDA v1 (s)} & \textbf{CUDA v2 (s)} & \textbf{Tăng tốc (CPU/v1)} & \textbf{Tăng tốc (CPU/v2)} \\ \hline
+        3 & 195.1692 & 0.3725 & 0.3632 & 524x & 537x \\ \hline
+        5 & 206.2896 & 0.3729 & 0.3635 & 553x & 568x \\ \hline
+        7 & 221.0076 & 0.3749 & 0.3635 & 590x & 608x \\ \hline
+        9 & 230.9982 & 0.3698 & 0.3638 & 625x & 635x \\ \hline
+        11 & 242.0845 & 0.3747 & 0.3644 & 646x & 664x \\ \hline
+        13 & 254.3195 & 0.3722 & 0.3645 & 683x & 698x \\ \hline
+        15 & 273.0851 & 0.3657 & 0.3647 & 747x & 749x \\ \hline
+        17 & 280.5115 & 0.3744 & 0.3647 & 749x & 769x \\ \hline
+        19 & 291.9880 & 0.3651 & 0.3648 & 800x & 800x \\ \hline
+        21 & 306.0914 & 0.3749 & 0.3653 & 816x & 838x \\ \hline
+        23 & 313.2890 & 0.3676 & 0.3661 & 852x & 856x \\ \hline
+        25 & 329.2947 & 0.3736 & 0.3656 & 881x & 901x \\ \hline
+    \end{tabular}%
+    }
+\end{table}
+\textbf{Nhận xét:} 
+Khi biến đổi giá trị K, đồ thị của hình \ref{fig:kvalue_50000} và hình \ref{fig:kvalue_5000} vẫn giữ nguyên hình thái đặc biệt:
+\begin{itemize}
+    \item \textbf{Đối với CPU Sequential:} Thời gian không chỉ phụ thuộc độ lớn tập luyện mà còn bị tác động rất lớn bởi số lượt quét tăng thêm theo biên độ của $K$. Trong khi quy mô truy vấn nhỏ ($n\_test=5000$) ngốn khoảng 20-30 giây, thì nếu mở rộng gấp 10 lần số lượng truy vấn ($n\_test=50000$), độ trễ tăng vót lền lường ngưỡng hơn 300 giây.
+    \item \textbf{Đối với hai phiên bản CUDA:} Độ trễ duy trì sự ổn định ấn tượng bất chấp sự thay đổi về độ phức tạp khi tìm mức láng giềng k lớn hơn, đồ thị vẫn là một đường thẳng đi ở mức gần 0 giây. Sự khác biệt giữa CUDA v1 (nhanh nhất) và CUDA v2 (tiết kiệm bộ nhớ) hiện tại là không đáng kể, chứng tỏ cả 2 cách tối ưu đều vượt trội hoàn toàn so với phiên bản nối tiếp.
+\end{itemize}
+
+\end{document}
